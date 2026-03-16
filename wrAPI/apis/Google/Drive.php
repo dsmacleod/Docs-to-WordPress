@@ -12,7 +12,7 @@ class Google_Drive extends Abstract_Api implements Api_Interface {
 
 		return $this->_curl( 
 					strtolower( $name ), 
-					'https://www.googleapis.com/drive/v2' . $arguments[ 0 ], 
+					'https://www.googleapis.com/drive/v3' . $arguments[ 0 ], 
 					$data,
 					!isset( $arguments[2] )
 				);

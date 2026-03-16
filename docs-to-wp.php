@@ -5,7 +5,7 @@ Description: Use Google Docs to create content and move it into WordPress for pu
 Author: William P. Davis, Travis Weston, Bangor Daily News
 Author URI: http://dev.bangordailynews.com/
 Plugin URI: https://github.com/bangordailynews/Docs-to-WordPress
-Version: 1.1
+Version: 2.0.0-bdn
 License: GPL v2 - http://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 */
 
@@ -14,7 +14,9 @@ require_once( dirname(__FILE__) . '/options.php' );
 require_once( dirname(__FILE__) . '/options-ajax.php' );
 require_once( dirname(__FILE__) . '/purifier/HTMLPurifier.standalone.php' );
 
-class Docs_To_WP { 
+class Docs_To_WP {
+
+	private $_cached_token = null;
 
 	public function __construct() {
 
@@ -53,6 +55,10 @@ class Docs_To_WP {
 		foreach( $files as $file ) {
 
 			$file = $this->_getFile( $file->id );
+
+			if ( ! $file )
+				continue;
+
 			$html = $this->_getHTML( $file );
 
 			if( $html === false )
@@ -60,7 +66,7 @@ class Docs_To_WP {
 
 			$content = $this->_cleanDoc( $html );
 
-			$post_array = $this->_insertToWP( $file->title, $content, $this->_getParentName( $file->id ), $this->_getAuthorUsername( $file->owners ), $file->id );
+			$post_array = $this->_insertToWP( $file->name, $content, $this->_getParentName( $file->id ), $this->_getAuthorUsername( $file->owners ), $file->id );
 
 			if( $post_array === false )
 				continue;
@@ -84,35 +90,21 @@ class Docs_To_WP {
 	
 	}
 
-	/*
-		Cloned from get_user_by
-	*/
-	private function _getWPUser( $id ){
+	private function _getWPUser( $login ){
 
-		$userdata = WP_User::get_data_by( 'login', $id );
+		return get_user_by( 'login', $login ) ?: false;
 
-		if ( !$userdata )
-			return false;
-
-		$user = new WP_User;
- 
-		$user->init( $userdata );
-
-		return $user;
- 
 	}	
 
 	private function _moveToDestination( $id ){
-		
+
 		$this->_auth();
-		$this->_drive->put('/files/' . $id, array(
-								'parents' => array( 
-											array( 
-												'id' => get_option( 'docs_to_wp_target' ) 
-											) 
-										)
-							)
-				);
+		$origin = get_option( 'docs_to_wp_origin' );
+		$target = get_option( 'docs_to_wp_target' );
+		$this->_drive->__call( 'patch', array(
+			'/files/' . $id . '?addParents=' . $target . '&removeParents=' . $origin,
+			'{}',
+		) );
 
 	}
 
@@ -147,12 +139,15 @@ class Docs_To_WP {
 	private function _getParentName( $id ){
 
 		$this->_auth();
-		$response = $this->_drive->get('/files/' . $id);
-		
-		$this->_auth();
-		$response = $this->_drive->get('/files/' . $response->id );
+		$response = $this->_drive->get('/files/' . $id . '?fields=parents');
 
-		return $response->title;
+		if ( ! empty( $response->parents ) ) {
+			$this->_auth();
+			$parent = $this->_drive->get('/files/' . $response->parents[0] . '?fields=name');
+			return $parent->name;
+		}
+
+		return '';
 
 	}
 
@@ -188,38 +183,49 @@ class Docs_To_WP {
 			if( !empty( $cat ) )
 				$cats[] = $cat['term_id'];
 			if( empty( $cats ) )
-				$cats[] = get_option('default_link_category');
+				$cats[] = get_option('default_category');
 		}
 			
 		//If the username in gdocs matches the username in WordPress, it will automatically apply the correct username
-		$author_data = $this->_getWPUser( 'login', $author );
+		$author_data = $this->_getWPUser( $author );
 
-		$author = $author_data->ID;
-		
-		// Array filter removes anything that is False, so if this is not an update, ID will auto-remove itself.
-		// http://php.net/manual/en/function.array-filter.php
-		$post_array = array_filter( 
-			array(
-				'ID' => $post_id,
-				'post_title' => $title,
-				'post_content' => $content,
-				'custom_fields' => $custom_fields,
-				'post_author' => $author,
-				'post_category' => $cats
-			) 
+		$post_array = array(
+			'post_title' => $title,
+			'post_content' => $content,
+			'custom_fields' => $custom_fields,
+			'post_category' => $cats,
 		);
+
+		if ( $post_id ) {
+			$post_array['ID'] = $post_id;
+		}
+		if ( $author_data ) {
+			$post_array['post_author'] = $author_data->ID;
+		}
 	
 	
 		//If you want all posts to be auto-published, for example, you can add a filter here
 		$post_array = apply_filters( 'pre_docs_to_wp_insert', $post_array );
 		
-		// wp_update_post returns 0 if post ID isn't there.
-		if( !( $post_id = wp_update_post( $post_array, false ) ) )
-			$post_id = wp_insert_post( $post_array );
+		if ( ! empty( $post_array['ID'] ) ) {
+			$post_id = wp_update_post( $post_array, true );
+			if ( is_wp_error( $post_id ) ) {
+				error_log( '[docs-to-wp] Update failed: ' . $post_id->get_error_message() );
+				return false;
+			}
+		} else {
+			$post_id = wp_insert_post( $post_array, true );
+			if ( is_wp_error( $post_id ) ) {
+				error_log( '[docs-to-wp] Insert failed: ' . $post_id->get_error_message() );
+				return false;
+			}
+		}
 		
 		//Update post meta, including the _gdocID field
-		foreach( $post_array['custom_fields'] as $key => $value )
-			update_post_meta( $post_id, $key, $value );
+		if ( ! empty( $post_array['custom_fields'] ) ) {
+			foreach( $post_array['custom_fields'] as $key => $value )
+				update_post_meta( $post_id, $key, $value );
+		}
 
 		return $post_id;
 		
@@ -237,7 +243,7 @@ class Docs_To_WP {
 		$this->_auth();
 		$response = $this->_drive->get('/files/' . $id);
 
-		if( isset( $response->labels->trashed ) && !empty( $response->labels->trashed ) )
+		if( isset( $response->trashed ) && !empty( $response->trashed ) )
 			return false;
 
 		return $response;
@@ -247,7 +253,8 @@ class Docs_To_WP {
 	private function _getHTML( $response ){
 
 		$this->_auth();
-		$page = $this->_drive->downloadFile( $response->exportLinks->{"text/html"} );
+		$url = 'https://www.googleapis.com/drive/v3/files/' . $response->id . '/export?mimeType=text/html';
+		$page = $this->_drive->downloadFile( $url );
 
 		return $page;
 
@@ -256,24 +263,29 @@ class Docs_To_WP {
 	private function _getFilesFromFolder() {
 
 		$this->_auth();
-		$response = $this->_drive->get(( $geturl = '/files/' . get_option( 'docs_to_wp_origin' ) . '/children'));
-		
-		return is_array( $response->items ) ? $response->items : false;
+		$folder_id = get_option( 'docs_to_wp_origin' );
+		$query = urlencode( "'{$folder_id}' in parents and trashed = false" );
+		$response = $this->_drive->get( '/files?q=' . $query . '&fields=files(id,name)' );
+
+		return is_array( $response->files ) ? $response->files : false;
 
 	}
 
 	private function _auth() {
 
-		$response = $this->_auth->refresh( 
-							get_option( 'docs_to_wp_refresh_token' ), 
-							get_option( 'docs_to_wp_client_id' ), 
-							get_option( 'docs_to_wp_client_secret' ) 
-		);
-		
-		update_option( 'docs_to_wp_auth_token', $response->access_token );
+		if ( ! $this->_cached_token ) {
+			$response = $this->_auth->refresh(
+				get_option( 'docs_to_wp_refresh_token' ),
+				get_option( 'docs_to_wp_client_id' ),
+				get_option( 'docs_to_wp_client_secret' )
+			);
+
+			$this->_cached_token = $response->access_token;
+			update_option( 'docs_to_wp_auth_token', $this->_cached_token );
+		}
 
 		$this->_drive->connect( array(
-			'access_token' => get_option( 'docs_to_wp_auth_token' ),
+			'access_token' => $this->_cached_token,
 			'token_type' => 'Bearer'
 		));
 

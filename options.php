@@ -32,6 +32,9 @@ class Docs_To_WP_Options {
 		wp_enqueue_script('jquery');
 
 		wp_register_script( 'd2woptions', plugins_url('/js/options.js', __FILE__) );
+		wp_localize_script( 'd2woptions', 'd2w_vars', array(
+			'_nonce' => wp_create_nonce( 'docs_to_wp_save' ),
+		) );
 		wp_enqueue_script('d2woptions');
 			
 		do_action( 'post_docs_to_wp_enqueue_scripts' );
@@ -47,11 +50,11 @@ class Docs_To_WP_Options {
 		<div id="docs_to_wp_options_page_wrapper">
 			<div id="docs_to_wp_client_id_wrapper">
 				<label for="docs_to_wp_client_id">Client ID:</label>
-				<input type="text" name="docs_to_wp_client_id" id="docs_to_wp_client_id" placeholder="123456789000-abc12adf3jakafjglad8h4hlkjasdfjj.apps.googleusercontent.com" size="65" value="<?php echo get_option( 'docs_to_wp_client_id' ); ?>" />
+				<input type="text" name="docs_to_wp_client_id" id="docs_to_wp_client_id" placeholder="123456789000-abc12adf3jakafjglad8h4hlkjasdfjj.apps.googleusercontent.com" size="65" value="<?php echo esc_attr( get_option( 'docs_to_wp_client_id' ) ); ?>" />
 			</div>
 			<div id="docs_to_wp_client_secret_wrapper">
 				<label for="docs_to_wp_client_secret">Client Secret:</label>
-				<input type="text" name="docs_to_wp_client_secret" id="docs_to_wp_client_secret" placeholder="AbcDEfgHIjkLmNOPq5RS_TUv" size="25" value="<?php echo get_option('docs_to_wp_client_secret'); ?>" />
+				<input type="text" name="docs_to_wp_client_secret" id="docs_to_wp_client_secret" placeholder="AbcDEfgHIjkLmNOPq5RS_TUv" size="25" value="<?php echo esc_attr( get_option('docs_to_wp_client_secret') ); ?>" />
 			</div>
 			
 		<?php
@@ -59,11 +62,11 @@ class Docs_To_WP_Options {
 		?>
 			<div id="docs_to_wp_auth_wrapper">
 				<label for="docs_to_wp_auth_token">Auth Token:</label>
-				<input type="text" name="docs_to_wp_auth_token" id="docs_to_wp_auth_token" value="<?php echo get_option( 'docs_to_wp_auth_token' ); ?>" />
+				<input type="text" name="docs_to_wp_auth_token" id="docs_to_wp_auth_token" value="<?php echo esc_attr( get_option( 'docs_to_wp_auth_token' ) ); ?>" />
 			</div>
 			<div id="docs_to_wp_refresh_wrapper">
 				<label for="docs_to_wp_refresh_token">Refresh Token:</label>
-				<input type="text" name="docs_to_wp_refresh_token" id="docs_to_wp_refresh_token" value="<?php echo get_option( 'docs_to_wp_refresh_token' ); ?>" />
+				<input type="text" name="docs_to_wp_refresh_token" id="docs_to_wp_refresh_token" value="<?php echo esc_attr( get_option( 'docs_to_wp_refresh_token' ) ); ?>" />
 			</div>
 		<?php
 		}
@@ -106,9 +109,9 @@ class Docs_To_WP_Options {
 
 		if( isset( $_GET['code'] ) ){
 			$result = $this->_auth->post(
-							'/token', 
+							'/token',
 							array(
-								'code' => $_GET['code'],
+								'code' => sanitize_text_field( $_GET['code'] ),
 								'client_id' => get_option( 'docs_to_wp_client_id' ),
 								'client_secret' => get_option( 'docs_to_wp_client_secret' ),
 								'redirect_uri' => admin_url( 'options-general.php?page=docs_to_wp' ),

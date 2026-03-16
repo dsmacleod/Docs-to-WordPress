@@ -4,6 +4,7 @@ var D2WPOptions = {
 		
 		jQuery.post( ajaxurl, ( data = {
 			action: 'docs_to_wp_save_options',
+			_nonce: d2w_vars._nonce,
 			d2w_cid: jQuery('#docs_to_wp_client_id').val(),
 			d2w_secret: jQuery('#docs_to_wp_client_secret').val(),
 			d2w_origin: jQuery('#docs_to_wp_origin_share_link').data('folder_id'),
