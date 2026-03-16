@@ -85,6 +85,7 @@ abstract class Abstract_Api {
                                 	curl_setopt( $curl, CURLOPT_POSTFIELDS, $options );
                                 break;
 
+			case 'patch':
 			case 'put':
                         case 'delete':
                                 curl_setopt( $curl, CURLOPT_CUSTOMREQUEST, strtoupper( $method ) );

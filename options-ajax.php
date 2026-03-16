@@ -12,10 +12,16 @@ class Docs_To_WP_Options_Ajax {
 
 	public function saveSettings() {
 
-		$client_id = $_POST['d2w_cid'];
-		$client_secret = $_POST['d2w_secret'];
-		$origin_folder = defined('DOCSTOWP_ORIGIN') ? DOCSTOWP_ORIGIN : $_POST['d2w_origin'];
-		$target_folder = defined('DOCSTOWP_DESTINATION') ? DOCSTOWP_DESTINATION : $_POST['d2w_dest'];
+		check_ajax_referer( 'docs_to_wp_save', '_nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( 'Unauthorized', 403 );
+		}
+
+		$client_id = sanitize_text_field( $_POST['d2w_cid'] ?? '' );
+		$client_secret = sanitize_text_field( $_POST['d2w_secret'] ?? '' );
+		$origin_folder = defined('DOCSTOWP_ORIGIN') ? DOCSTOWP_ORIGIN : sanitize_text_field( $_POST['d2w_origin'] ?? '' );
+		$target_folder = defined('DOCSTOWP_DESTINATION') ? DOCSTOWP_DESTINATION : sanitize_text_field( $_POST['d2w_dest'] ?? '' );
 
 		update_option( 'docs_to_wp_client_id', $client_id );
 		update_option( 'docs_to_wp_client_secret', $client_secret );
